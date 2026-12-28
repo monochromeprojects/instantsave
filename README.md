@@ -30,4 +30,4 @@ Requires macOS 13 or later.
 
 `node --test tests/*.test.cjs` checks the link and file logic. `node tests/mock-server.cjs` serves a stand-in for Instagram at http://localhost:4599 for trying the buttons.
 
-MIT License © 2027 Leaf Company (Yosemite Arriaga)
+MIT License © 2027 Leaf Company.
