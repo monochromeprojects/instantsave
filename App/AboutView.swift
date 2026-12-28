@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// What insta(nt)save shows in its About window. The layout is shared with other apps: App/AboutWindow (copied, not edited here).
+/// What insta(nt)save shows in its About window. The layout, the Monochrome banner and the Ko-fi badge
+/// are shared with other apps: App/AboutWindow (copied, not edited here).
 struct AboutView: View {
     private static let content = AboutContent(
         banners: [
             AboutBanner("insta(nt)save", picture: AboutPicture(light: NSImage(named: "AboutBanner"))),
-            AboutBanner("Monochrome.", picture: AboutPicture(light: NSImage(named: "AboutMonochrome"))),
+            .monochrome,
         ],
         version: AboutVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
         notes: [["Made using Claude"]],
-        badges: [AboutBadge("Support me on Ko-fi",
-                            picture: AboutPicture(light: NSImage(named: "AboutKofiLight"), dark: NSImage(named: "AboutKofiDark")),
-                            url: URL(string: "https://ko-fi.com/yosemitejazz")!)],
+        badges: [.kofi],
         copyright: ["Copyright © 2027 Leaf Company", .dimmed("."), " MIT License."],
         closing: [
             ["Made with ", .heart, " for the Monochrome Projects."],
