@@ -31,3 +31,5 @@ Requires macOS 13 or later.
 `node --test tests/*.test.cjs` checks the link and file logic. `node tests/mock-server.cjs` serves a stand-in for Instagram at http://localhost:4599 for trying the buttons.
 
 MIT License © 2027 Leaf Company.
+
+The name and artwork are not part of that license. The insta(nt)save and Monochrome names, logos, app icon and banners (in `assets`, `App` and `Extension/Resources/images`) are all rights reserved. If you publish your own version, give it a different name, icon and logo.

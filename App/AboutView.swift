@@ -1,76 +1,36 @@
 import SwiftUI
 
-/// The About window, 318 points wide.
+/// What insta(nt)save shows in its About window. The layout is shared with other apps: App/AboutWindow (copied, not edited here).
 struct AboutView: View {
-    private let repository = URL(string: "https://github.com/monochromeprojects/instantsave")!
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
-
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    }
-
-    private var heart: Color {
-        scheme == .dark ? Color(red: 0.643, green: 0.675, blue: 0.588) : Color(red: 0.349, green: 0.380, blue: 0.294)
-    }
+    private static let content = AboutContent(
+        banners: [
+            AboutBanner("insta(nt)save", picture: AboutPicture(light: NSImage(named: "AboutBanner"))),
+            AboutBanner("Monochrome.", picture: AboutPicture(light: NSImage(named: "AboutMonochrome"))),
+        ],
+        version: AboutVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
+        notes: [["Made using Claude"]],
+        badges: [AboutBadge("Support me on Ko-fi",
+                            picture: AboutPicture(light: NSImage(named: "AboutKofiLight"), dark: NSImage(named: "AboutKofiDark")),
+                            url: URL(string: "https://ko-fi.com/yosemitejazz")!)],
+        copyright: ["Copyright © 2027 Leaf Company", .dimmed("."), " MIT License."],
+        closing: [
+            ["Made with ", .heart, " for the Monochrome Projects."],
+            ["Check the ", .link("GitHub repo", URL(string: "https://github.com/monochromeprojects/instantsave")!)],
+        ]
+    )
 
     var body: some View {
-        VStack(spacing: 0) {
-            picture("AboutBanner", "insta(nt)save")
-            picture("AboutMonochrome", "Monochrome.")
-            VStack(spacing: 22) {
-                VStack(spacing: 2) {
-                    Text("Version \(version)")
-                    Text("Made using Claude")
-                }
-                Button {
-                    openURL(URL(string: "https://ko-fi.com/yosemitejazz")!)
-                } label: {
-                    picture(scheme == .dark ? "AboutKofiDark" : "AboutKofiLight", "Support me on Ko-fi")
-                        .frame(width: 258)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens in your browser")
-                VStack(spacing: 4) {
-                    Text("Copyright © 2027 Leaf Company\(Text(".").foregroundColor(.secondary)) MIT License.")
-                    VStack(spacing: 0) {
-                        Text("Made with \(Text("♥").foregroundColor(heart)) for the Monochrome Projects.")
-                        HStack(spacing: 0) {
-                            Text("Check the ")
-                            Link("GitHub repo", destination: repository)
-                        }
-                    }
-                }
-            }
-            .font(.system(size: 11))
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 24)
-        }
-        .frame(width: 318)
-        .fixedSize() // or the pictures shrink when the text needs room
-        .background(AboutWindowSetup())
-    }
-
-    private func picture(_ name: String, _ label: String) -> some View {
-        Image(nsImage: NSImage(named: name)!)
-            .resizable()
-            .scaledToFit()
-            .accessibilityLabel(label)
+        AboutWindowView(Self.content)
+            .background(NotReopened())
     }
 }
 
-/// No title, and only the close button works.
-private struct AboutWindowSetup: NSViewRepresentable {
+/// macOS doesn't open the About window again by itself the next time the app starts.
+private struct NotReopened: NSViewRepresentable {
     final class SetupView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.isRestorable = false
-            window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
-            window.standardWindowButton(.zoomButton)?.isEnabled = false
+            window?.isRestorable = false
         }
     }
 
