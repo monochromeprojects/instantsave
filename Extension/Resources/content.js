@@ -183,12 +183,13 @@
   }
 
   let queued = false;
+  let isRetired = false;
   const schedule = () => {
-    if (queued) return;
+    if (queued || isRetired) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      update();
+      if (!isRetired) update();
     });
   };
   // MARK: Look
@@ -570,10 +571,11 @@
     return button;
   }
 
+  /** True if there's a button beside this Save, new or not. */
   function mountBySave(icon) {
     const control = controlOf(icon);
-    if (control.closest('a, nav, [role="tablist"]')) return; // the Saved tab on profiles
-    if (!isVisible(control.getBoundingClientRect()) || !postFor(control)) return;
+    if (control.closest('a, nav, [role="tablist"]')) return false; // the Saved tab on profiles
+    if (!isVisible(control.getBoundingClientRect()) || !postFor(control)) return false;
     const slot = slotOf(control);
     const target = () => postFor(control);
     const box = control.getBoundingClientRect();
@@ -583,16 +585,16 @@
     const padding = parseFloat(getComputedStyle(control).paddingLeft) || 0;
 
     if (isColumn) {
-      if (slot.previousElementSibling.hasAttribute(HOST)) return;
+      if (slot.previousElementSibling.hasAttribute(HOST)) return true;
       mount((host) => {
         const { marginTop, marginBottom } = getComputedStyle(slot);
         const extra = padding ? 0 : 8; // the button's own padding, when Instagram's icons have none
         host.style.margin = `calc(${marginTop} - ${extra}px) 0 calc(${marginBottom} - ${extra}px)`;
         slot.before(host);
       }, icon, target);
-      return;
+      return true;
     }
-    if (control.previousElementSibling && control.previousElementSibling.hasAttribute(HOST)) return;
+    if (control.previousElementSibling && control.previousElementSibling.hasAttribute(HOST)) return true;
     mount((host) => {
       // Save sits alone at the right end of the row, so share its place instead of adding a grid column.
       const parent = control.parentElement;
@@ -604,6 +606,7 @@
       host.style.margin = padding ? "0" : "-8px 8px -8px 0";
       control.before(host);
     }, icon, target);
+    return true;
   }
 
   /** Instagram's Messages icon is the same drawing, so Share also has to be on the lower half of the Story (or just below it). */
@@ -878,8 +881,8 @@
         const save = saveIconNear(share);
         if (save) saves.add(save);
       }
-      for (const icon of saves) mountBySave(icon);
-      placed = [...mounted].some((button) => button.host.className === "" && keyOf(button.getTarget()) === keyOf(page));
+      for (const icon of saves) if (mountBySave(icon) && keyOf(postFor(controlOf(icon))) === keyOf(page)) placed = true;
+      placed ||= [...mounted].some((button) => button.host.className === "" && keyOf(button.getTarget()) === keyOf(page));
     }
     const isMoving = placeFloating(page && !placed ? keyOf(page) : "");
     updateTiles();
@@ -902,24 +905,40 @@
 
   // MARK: Keeping up with the page
 
-  new MutationObserver((records) => {
+  // Safari runs this script again in open tabs when the extension is updated, so the newest copy takes over.
+  const START = "instantsave:start";
+  document.dispatchEvent(new Event(START));
+  for (const host of document.querySelectorAll(`[${HOST}]`)) host.remove();
+  const life = new AbortController();
+  const { signal } = life;
+  document.addEventListener(START, () => {
+    isRetired = true;
+    life.abort();
+    observer.disconnect();
+    clearInterval(timer);
+    popup.close();
+    for (const button of [...mounted, floating]) if (button) button.host.remove();
+  }, { once: true });
+
+  const observer = new MutationObserver((records) => {
     if (records.some((record) => !(record.target.hasAttribute && record.target.hasAttribute(HOST)))) schedule();
-  }).observe(document.documentElement, { childList: true, subtree: true });
-  addEventListener("scroll", () => (popup.owner || activeTile || floating) && schedule(), { capture: true, passive: true });
-  addEventListener("resize", schedule);
-  addEventListener("popstate", schedule);
-  addEventListener("pointerover", (event) => hover(event.target), { capture: true, passive: true });
-  addEventListener("focusin", (event) => hover(event.target), true);
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  addEventListener("scroll", () => (popup.owner || activeTile || floating) && schedule(), { capture: true, passive: true, signal });
+  addEventListener("resize", schedule, { signal });
+  addEventListener("popstate", schedule, { signal });
+  addEventListener("pointerover", (event) => hover(event.target), { capture: true, passive: true, signal });
+  addEventListener("focusin", (event) => hover(event.target), { capture: true, signal });
   addEventListener("pointerdown", (event) => {
     if (popup.owner && !event.composedPath().some((node) => node === popup.host || node === popup.owner.host)) popup.close();
-  }, true);
-  addEventListener("keydown", (event) => event.key === "Escape" && popup.close(), true);
-  setInterval(schedule, 1000); // for the few changes that add or remove nothing
+  }, { capture: true, signal });
+  addEventListener("keydown", (event) => event.key === "Escape" && popup.close(), { capture: true, signal });
+  const timer = setInterval(schedule, 1000); // for the few changes that add or remove nothing
   schedule();
 
   if (globalThis.browser && browser.runtime) {
     browser.runtime.onMessage.addListener((message) => {
-      if (message && message.type === "save-visible") saveVisible();
+      if (message && message.type === "save-visible" && !isRetired) saveVisible();
     });
   }
 })();
