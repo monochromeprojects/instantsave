@@ -38,7 +38,7 @@ struct AboutView: View {
                         Text("Made with \(Text("♥").foregroundColor(heart)) for the Monochrome Projects.")
                         HStack(spacing: 0) {
                             Text("Check the ")
-                            Link(destination: repository) { Text("GitHub repo").underline() }
+                            Link("GitHub repo", destination: repository)
                         }
                     }
                 }
