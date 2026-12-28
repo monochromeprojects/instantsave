@@ -1,0 +1,95 @@
+// A tiny stand-in for instagram.com: node tests/mock-server.cjs, then open http://localhost:4599/
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const res = path.join(__dirname, "../Extension/Resources");
+const pic = (n) => `http://localhost:4599/pic.svg?${n}`;
+const image = (n) => ({ image_versions2: { candidates: [{ url: pic(n), width: 1080 }, { url: pic(n), width: 320 }] } });
+const video = (n) => ({ ...image(n), video_versions: [{ url: "http://localhost:4599/clip.mp4", width: 720 }] });
+const user = { username: "mock" };
+const { shortcodeToId } = require("../Extension/Resources/media.js");
+const media = {
+  [shortcodeToId("PHOTO")]: { code: "PHOTO", user, ...image(1) },
+  [shortcodeToId("REEL")]: { code: "REEL", user, ...video(2) },
+  [shortcodeToId("CAROUSEL")]: { code: "CAROUSEL", user, carousel_media: Array.from({ length: 14 }, (_, i) => (i % 3 ? image(i + 3) : video(i + 3))) },
+  777: { pk: "777", user, ...video(7) },
+};
+// Instagram's own icon drawings and nesting, so the button lands where it would on the real site.
+const svg = (inner) => `<svg fill="currentColor" height="24" width="24" viewBox="0 0 24 24">${inner}</svg>`;
+const stroke = 'fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"';
+const icon = {
+  like: svg(`<path d="M12 21C5 15 2 12 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 4-3 7-10 13Z" ${stroke}/>`),
+  comment: svg(`<path d="M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22Z" ${stroke}/>`),
+  share: svg(`<path d="M13.973 20.046 21.77 6.928C22.8 5.195 21.55 3 19.535 3H4.466C2.138 3 .984 5.825 2.646 7.456l4.842 4.752 1.723 7.121c.548 2.266 3.571 2.721 4.762.717Z" ${stroke}/>`),
+  save: svg(`<polygon points="20 21 12 13.44 4 21 4 3 20 3 20 21" ${stroke}/>`),
+  saved: svg('<path d="M4 2h16v20l-8-7-8 7Z"/>'), // a drawing the extension doesn't know
+  more: svg('<circle cx="12" cy="12" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>'),
+};
+const control = (name, pad = 8) => `<div role="button" tabindex="0" style="display:flex;padding:${pad}px;cursor:pointer"><div>${icon[name]}</div></div>`;
+const bar = (save, pad) => `<section class="bar"><div style="display:flex"><span>${control("like", pad)}</span><span>${control("comment", pad)}</span><div>${control("share", pad)}</div></div><div style="margin-left:auto">${control(save, pad)}</div></section>`;
+const article = (code, n, save = "save", pad = 8) => `<article><header>mock</header><img src="${pic(n)}" width="470" height="470">${bar(save, pad)}<a href="/p/${code}/">2 h</a><p>caption</p></article>`;
+const reel = (n) => `<div class="reel"><img src="${pic(n)}" width="380" height="640"><div class="column">${["like", "comment", "share", "save", "more"].map((name) => `<div style="margin-bottom:16px">${control(name, 0)}</div>`).join("")}</div></div>`;
+const story = (n, reply) => `<div class="story"><div style="position:relative"><img src="${pic(n)}" width="400" height="710">${reply ? `<div class="reply"><textarea placeholder="Reply"></textarea><div>${control("like")}</div><div>${control("share")}</div></div>` : ""}</div></div>`;
+const nav = `<nav style="position:fixed;left:10px;top:10px"><a href="/direct/">${icon.share}</a><a href="/n/">${icon.like}</a></nav>`;
+// Profiles: /me/ is your own (Edit profile, View archive, Boost), any other name is someone else's.
+const codes = ["PHOTO", "REEL", "CAROUSEL"];
+const tab = (name, href) => `<a href="${href}" role="tab" style="padding:10px 60px">${icon[name]}</a>`;
+const wide = (text, attributes) => `<a role="link" ${attributes} style="flex:1;height:44px;border-radius:12px;background:#25292e;display:grid;place-items:center;text-decoration:none">${text}</a>`;
+const tile = (code, n, mine) => `<div class="cell"><a href="/me/reel/${code}/" role="link"><div><img src="${pic(n)}"></div></a>${mine ? '<div class="boost"><div role="button">Boost reel</div></div>' : ""}</div>`;
+const profile = (name) => {
+  const mine = name === "me";
+  const buttons = mine ? wide("Edit profile", 'href="/accounts/edit/"') + wide("View archive", 'href="/archive/stories/"') : wide("Following", 'role="button"') + wide("Message", 'role="button"');
+  return `<style>header{height:auto}.cell{position:relative;width:310px;height:414px}.cell img{width:310px;height:414px;object-fit:cover}.boost{position:absolute;inset:auto 0 24px;display:none;place-items:center}.cell:hover .boost,.cell.hover .boost{display:grid}.boost div{background:#fff;color:#000;border-radius:23px;height:46px;width:100px;display:grid;place-items:center;font-weight:600}</style>
+  <main style="width:938px"><header><img src="${pic(9)}" width="150" height="150" style="border-radius:50%"><div style="display:flex;gap:8px;width:680px;margin:24px 0">${buttons}</div></header>
+  <div role="tablist" style="display:flex">${tab("like", `/${name}/`)}${tab("save", `/${name}/saved/`)}</div>
+  <div style="display:flex;gap:4px">${codes.map((code, n) => tile(code, n + 1, mine)).join("")}</div></main>
+  <script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query?user=${name}"); x.send();</script>`;
+};
+// Two Highlights that slide and scale like Instagram's: next() moves to the second one.
+const slides = `<style>.stage{position:relative;width:1200px;height:800px;overflow:hidden}.card{position:absolute;top:45px;left:400px;width:400px;height:710px;transition:transform .5s linear}.side{transform:translateX(480px) scale(.4)}.gone{transform:translateX(-480px) scale(.4)}</style>
+  <div class="stage"><section class="card" id="a"><div><img src="${pic(7)}" width="400" height="710"></div></section><section class="card side" id="b"><div><img src="${pic(8)}" width="400" height="710"></div></section></div>
+  <script>addEventListener("next", () => { history.pushState({}, "", "/stories/highlights/56/"); a.classList.add("gone"); b.classList.remove("side"); document.body.append(document.createElement("i")); });</script>`;
+// A profile's side bar stays on the page for a moment while a Story opens: Messages is the same drawing as Share.
+const sideBar = `<div id="side" style="position:fixed;left:20px;top:200px;display:flex;flex-direction:column;gap:30px"><div><div role="button">${icon.like}</div></div><div><div role="button">${icon.share}</div></div><div><a href="/direct/inbox/">${icon.share}</a></div></div>`;
+// BARE=1 leaves the scripts out, for a harness that injects them the way Safari does.
+const strip = (html) => (process.env.BARE ? html.replace(/<script src=.*?<\/script>/g, "") : html);
+const page = (body) => strip(`<!doctype html><meta charset=utf-8><style>body{font:14px system-ui;margin:0;display:grid;justify-items:center;gap:30px;background:#0c1014;color:#f5f5f5}article{width:470px}header{height:50px}a{color:inherit}.bar{display:grid;grid-template-columns:1fr 1fr;align-items:center}.reel{display:flex;gap:16px;align-items:flex-end;height:100vh}.column{display:flex;flex-direction:column;align-items:center}.reply{position:absolute;inset:auto 12px 12px;display:flex;align-items:center}textarea{flex:1;height:40px}.story{background:#111;width:100vw;height:100vh;display:grid;place-items:center}</style><script src="/capture.js"></script><script src="/media.js"></script><script src="/store.js"></script><script src="/zip.js"></script>${body}<script src="/content.js"></script>`);
+http.createServer((q, r) => {
+  const url = new URL(q.url, "http://x");
+  const send = (type, body, status = 200) => { r.writeHead(status, { "content-type": type }); r.end(body); };
+  const json = (body, status) => send("application/json", JSON.stringify(body), status);
+  const p = url.pathname;
+  let m;
+  if (/^\/(capture|media|store|zip|content)\.js$/.test(p)) {
+    // The real check only allows Instagram's servers; let this one through too.
+    const code = fs.readFileSync(path.join(res, p), "utf8").replace("return protocol ===", 'return hostname === "localhost" || protocol ===');
+    return send("text/javascript", code);
+  }
+  if (p === "/pic.svg") return send("image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="hsl(${+url.search.slice(1) * 47},45%,60%)"/></svg>`);
+  if (p === "/clip.mp4") return send("video/mp4", Buffer.alloc(2048));
+  if ((m = p.match(/^\/api\/v1\/media\/(\d+)\/info/))) return media[m[1]] ? json({ items: [media[m[1]]] }) : json({ require_login: true }, 401);
+  if (p.startsWith("/api/v1/users/web_profile_info")) return json({ data: { user: { id: "42" } } });
+  // Instagram refuses this one for Highlights, so the extension has to use what the page loaded.
+  if (p.startsWith("/api/v1/feed/reels_media")) return send("text/html", "<html></html>", 404);
+  if ((m = p.match(/^\/api\/v1\/feed\/user\/(\w+)\/username/))) {
+    if (m[1] === "refused") return json({ status: "fail" }, 400);
+    const last = url.searchParams.has("max_id");
+    const items = Object.entries(media).slice(last ? 2 : 0, last ? 3 : 2).map(([pk, item]) => ({ pk, taken_at: 1735500000, ...item }));
+    return json({ items, more_available: !last, next_max_id: last ? null : "next" });
+  }
+  if (p === "/graphql/query" && url.searchParams.has("user")) {
+    return json({ data: { user: { username: url.searchParams.get("user"), media_count: 3, hd_profile_pic_url_info: { url: pic(9) } }, posts: Object.entries(media).slice(0, 4).map(([pk, item]) => ({ node: { pk, ...item } })) } });
+  }
+  if (p === "/graphql/query") {
+    const items = [{ pk: "777", ...video(7) }, { pk: "778", ...image(8) }];
+    const node = (id, reel_type) => ({ node: { id, reel_type, user, items } });
+    return json({ data: { xdt_api__v1__feed__reels_media__connection: { edges: [node("highlight:55", "highlight_reel"), node("42", "user_reel")] } } });
+  }
+  if (p === "/stories/highlights/55/" && url.searchParams.has("slides")) return send("text/html", page(slides + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  if (p === "/stories/mock/" && url.searchParams.has("side")) return send("text/html", page(sideBar + story(7, true) + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  if (p.startsWith("/stories/")) return send("text/html", page(story(7, !p.includes("highlights")) + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  if (p.startsWith("/reels/")) return send("text/html", page(nav + reel(2)));
+  if ((m = p.match(/^\/(me|other|refused)\//))) return send("text/html", page(profile(m[1])));
+  if (p === "/") return send("text/html", page(nav + `<main>${article("PHOTO", 1) + article("CAROUSEL", 3, "save", 0) + article("REEL", 2, "saved")}</main>`));
+  send("text/html", page(`<img src="${pic(2)}" width="400" height="600">`));
+}).listen(4599, "127.0.0.1", () => console.log("http://localhost:4599"));

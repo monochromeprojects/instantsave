@@ -1,0 +1,8 @@
+build/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xcodeproj/
+CLAUDE.md
+.claude/
+assets/about/About Window.png

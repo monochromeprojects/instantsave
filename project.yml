@@ -1,0 +1,72 @@
+name: instantsave
+options:
+  bundleIdPrefix: com.monochrome
+  deploymentTarget: { macOS: "13.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 15
+    SWIFT_VERSION: 5.0
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+targets:
+  instantsave:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - { path: assets/Icon.icon, buildPhase: resources }
+    dependencies: [{ target: instantsaveExtension }]
+    settings:
+      base:
+        # The app's file name is what Safari shows after "from".
+        PRODUCT_NAME: insta(nt)save
+        PRODUCT_MODULE_NAME: instantsave
+        EXECUTABLE_NAME: instantsave
+        PRODUCT_BUNDLE_IDENTIFIER: com.monochrome.instantsave
+        ASSETCATALOG_COMPILER_APPICON_NAME: Icon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: insta(nt)save
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: © 2027 Leaf Company
+    entitlements:
+      path: App/App.entitlements
+      properties: { com.apple.security.app-sandbox: true }
+  instantsaveExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes: [Resources]
+      - { path: Extension/Resources/manifest.json, buildPhase: resources }
+      - { path: Extension/Resources/background.js, buildPhase: resources }
+      - { path: Extension/Resources/capture.js, buildPhase: resources }
+      - { path: Extension/Resources/media.js, buildPhase: resources }
+      - { path: Extension/Resources/store.js, buildPhase: resources }
+      - { path: Extension/Resources/zip.js, buildPhase: resources }
+      - { path: Extension/Resources/content.js, buildPhase: resources }
+      - { path: Extension/Resources/images, type: folder, buildPhase: resources }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.monochrome.instantsave.Extension
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: insta(nt)save
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: Extension/Extension.entitlements
+      properties: { com.apple.security.app-sandbox: true }
+schemes:
+  instantsave:
+    build: { targets: { instantsave: all } }
