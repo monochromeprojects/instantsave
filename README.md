@@ -33,3 +33,5 @@ Requires macOS 13 or later.
 MIT License © 2027 Leaf Company.
 
 The name and artwork are not part of that license. The insta(nt)save and Monochrome names, logos, app icon and banners (in `assets`, `App` and `Extension/Resources/images`) are all rights reserved. If you publish your own version, give it a different name, icon and logo.
+
+The Instrument Serif font (in `App/Fonts`) is under its own license, the SIL Open Font License 1.1.

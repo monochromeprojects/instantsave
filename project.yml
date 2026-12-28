@@ -6,7 +6,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: 1.0.0
-    CURRENT_PROJECT_VERSION: 18
+    CURRENT_PROJECT_VERSION: 23
     SWIFT_VERSION: 5.0
     ENABLE_HARDENED_RUNTIME: YES
     CODE_SIGN_STYLE: Manual
@@ -27,6 +27,8 @@ targets:
         EXECUTABLE_NAME: instantsave
         PRODUCT_BUNDLE_IDENTIFIER: com.monochrome.instantsave
         ASSETCATALOG_COMPILER_APPICON_NAME: Icon
+        # Purple, used only while macOS's accent color is Multicolor. People's own color wins.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
       path: App/Info.plist
       properties:
@@ -34,6 +36,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities
+        ATSApplicationFontsPath: .
         NSHumanReadableCopyright: © 2027 Leaf Company
     entitlements:
       path: App/App.entitlements
