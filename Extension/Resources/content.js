@@ -679,10 +679,57 @@
     return x > media.rect.left && x < media.rect.right && box.top > media.rect.top + media.rect.height / 2 && box.top < media.rect.bottom + 120;
   }
 
-  function mountByShare(icon) {
+  /** The last icon after the reply field: Share, or Like when the Story can't be shared. */
+  function lastReplyIcon() {
+    for (const field of document.querySelectorAll('textarea, [contenteditable="true"]')) {
+      const box = field.getBoundingClientRect();
+      if (!isVisible(box)) continue;
+      const scale = box.width / field.offsetWidth || 1; // Stories grow into place
+      let last = null;
+      for (let node = field.parentElement; node && node !== document.body; node = node.parentElement) {
+        const row = node.getBoundingClientRect();
+        if (row.height > 120 * scale || row.width > box.width * 2.5) break;
+        for (const svg of node.querySelectorAll("svg")) {
+          const rect = svg.getBoundingClientRect();
+          const middle = rect.top + rect.height / 2;
+          const isInRow = middle > box.top - box.height / 2 && middle < box.bottom + box.height / 2;
+          if (svg.closest(`[${HOST}]`) || !isVisible(rect) || !isInRow || rect.left < box.right - 1) continue;
+          if (!last || rect.left > last.left) last = { svg, left: rect.left };
+        }
+      }
+      if (last) return last.svg;
+    }
+    return null;
+  }
+
+  const ROW_WAIT = 1000;
+  const aloneSince = new WeakMap(); // Share control -> when it was first seen without the rest of its row
+
+  /** One button for the Story on screen, after the given icon. */
+  function mountInStory(icon) {
     const control = controlOf(icon);
-    if (!isStoryShare(control)) return false;
-    const slot = slotOf(control);
+    let slot = slotOf(control);
+    if (slot.getBoundingClientRect().width > control.getBoundingClientRect().width * 2) {
+      // While a Story loads, Share shows up before the reply field and Like, so give them a moment.
+      const now = performance.now();
+      if (!aloneSince.has(control)) {
+        aloneSince.set(control, now);
+        setTimeout(schedule, ROW_WAIT + 20);
+      }
+      if (now - aloneSince.get(control) < ROW_WAIT) return true;
+      slot = control;
+      control.parentElement.style.display = "flex";
+    }
+    for (const button of mounted) {
+      if (!button.isStory || button.control === control) continue;
+      if (button.host.parentElement && button.host.parentElement.contains(control)) {
+        button.control = control; // Share showed up after Like, or was redrawn
+        buttonsFor.set(control, button);
+      } else {
+        button.host.remove();
+        mounted.delete(button);
+      }
+    }
     if (isPlaced(control, slot.nextElementSibling)) return true;
     const padding = parseFloat(getComputedStyle(control).paddingLeft) || 0;
     const button = mount((host) => {
@@ -1037,7 +1084,9 @@
     const isMoving = Math.abs(media.rect.left - lastLeft) > 0.5;
     lastLeft = media.rect.left;
     const card = floating && floating.host.isConnected && floating.host.parentElement.contains(media.element) ? floating.host.parentElement : cardOf(media);
-    if (isSwitching && card === leaving) return true;
+    const scale = card.getBoundingClientRect().width / card.offsetWidth || 1;
+    // The Story that leaves is already a small card, blown up to shrink into place, and would blow up the button too.
+    if (isSwitching && (card === leaving || scale > 1.02)) return true;
 
     if (!floating) {
       floating = new SaveButton(() => parsePath(location.pathname));
@@ -1045,7 +1094,6 @@
     }
     if (floating.host.parentElement !== card) card.append(floating.host);
     const box = card.getBoundingClientRect();
-    const scale = box.width / card.offsetWidth || 1;
     const hasReplyBar = [...document.querySelectorAll('textarea, [contenteditable="true"]')].some((field) => {
       const rect = field.getBoundingClientRect();
       return isVisible(rect) && rect.top > box.top && rect.left < box.right && rect.right > box.left;
@@ -1071,7 +1119,8 @@
       }
     }
     if (inStory) {
-      for (const icon of shares) if (!icon.closest("article") && mountByShare(icon)) placed = true;
+      const icon = lastReplyIcon() || shares.find((share) => !share.closest("article") && isStoryShare(controlOf(share)));
+      placed = Boolean(icon && mountInStory(icon));
     } else if (!location.pathname.includes("/audio/")) {
       const saves = new Set([...document.querySelectorAll(SAVE_ICON)].map(svgOf));
       for (const share of shares) {

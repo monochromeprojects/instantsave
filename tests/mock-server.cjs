@@ -78,6 +78,28 @@ const chat = () => `<style>.log{width:700px}.row{display:flex;align-items:center
 const slides = `<style>.stage{position:relative;width:1200px;height:800px;overflow:hidden}.card{position:absolute;top:45px;left:400px;width:400px;height:710px;transition:transform .5s linear}.side{transform:translateX(480px) scale(.4)}.gone{transform:translateX(-480px) scale(.4)}</style>
   <div class="stage"><section class="card" id="a"><div><img src="${pic(7)}" width="400" height="710"></div></section><section class="card side" id="b"><div><img src="${pic(8)}" width="400" height="710"></div></section></div>
   <script>addEventListener("next", () => { history.pushState({}, "", "/stories/highlights/56/"); a.classList.add("gone"); b.classList.remove("side"); document.body.append(document.createElement("i")); });</script>`;
+// Stories of two people, built like Instagram's: small cards wait at the sides, so the one that leaves starts out blown up.
+// next() and back() change the person. Only the first one's Stories can be shared; the second one's picture loads late.
+const personBar = (names) => `<div class="reply"><div style="flex:1;display:flex"><textarea placeholder="Reply" style="flex:1;width:0"></textarea>${icon.more}</div>${names.map((name) => `<div><span>${control(name)}</span></div>`).join("")}</div>`;
+const people = `<style>.stage{position:relative;width:1200px;height:800px;overflow:hidden}.card{position:absolute;top:45px;left:400px;width:400px;height:710px;background:#000}.card img{width:100%;height:100%;position:absolute}.small{top:258px;width:160px;height:284px}</style>
+  <div class="stage"><section class="card" id="a"><img src="${pic(7)}">${personBar(["like", "share"])}</section><section class="card small" id="b" style="left:900px"><img src="${pic(8)}"></section></div>
+  <script>
+    const bars = { a: ${JSON.stringify(personBar(["like", "share"]))}, b: ${JSON.stringify(personBar(["like"]))} };
+    const grow = (card, from, to) => card.animate([{ transform: from }, { transform: to }], { duration: 450, easing: "ease-out" });
+    const go = (shown, gone, side, path) => {
+      history.pushState({}, "", path);
+      gone.querySelector(".reply").remove();
+      gone.className = "card small"; gone.style.left = side + "px";
+      grow(gone, "translateX(" + (520 - side) + "px) scale(2.5)", "none");
+      shown.className = "card"; shown.style.left = "";
+      const image = shown.querySelector("img"); image.remove(); setTimeout(() => shown.prepend(image), 300);
+      if (!new URLSearchParams(first).has("nobar")) shown.insertAdjacentHTML("beforeend", bars[shown.id]);
+      grow(shown, "translateX(" + (520 - side) * -1 + "px) scale(.4)", "none");
+    };
+    const first = location.search;
+    addEventListener("next", () => go(b, a, 140, "/stories/other/5/"));
+    addEventListener("back", () => go(a, b, 900, "/stories/mock/777/"));
+  </script>`;
 // A profile's side bar stays on the page for a moment while a Story opens: Messages is the same drawing as Share.
 const sideBar = `<div id="side" style="position:fixed;left:20px;top:200px;display:flex;flex-direction:column;gap:30px"><div><div role="button">${icon.like}</div></div><div><div role="button">${icon.share}</div></div><div><a href="/direct/inbox/">${icon.share}</a></div></div>`;
 // BARE=1 leaves the scripts out, for a harness that injects them the way Safari does.
@@ -117,6 +139,11 @@ http.createServer((q, r) => {
     return json({ data: { xdt_api__v1__feed__reels_media__connection: { edges: [node("highlight:55", "highlight_reel"), node("42", "user_reel")] } } });
   }
   if (p === "/stories/highlights/55/" && url.searchParams.has("slides")) return send("text/html", page(slides + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  if (p === "/stories/mock/" && url.searchParams.has("people")) return send("text/html", page(people));
+  // A Story that wasn't loaded yet: open() shows it with Share alone, and the rest of the reply bar 100 ms later (never with ?alone).
+  if (p === "/stories/mock/" && url.searchParams.has("opening")) return send("text/html", page('<div id="root"></div><script>addEventListener("open", () => { root.innerHTML = ' + JSON.stringify(story(7, true)) + '; const bar = document.querySelector(".reply"), rest = [...bar.children].slice(0, 2); bar.style.justifyContent = "flex-end"; for (const part of rest) part.remove(); if (!location.search.includes("alone")) setTimeout(() => bar.prepend(...rest), 100); });</script>'));
+  // Share arrives after the rest of the reply bar.
+  if (p === "/stories/mock/" && url.searchParams.has("sharelast")) return send("text/html", page(story(7, true) + '<script>const part = document.querySelector(".reply").lastElementChild; part.remove(); setTimeout(() => document.querySelector(".reply").append(part), 1500);</script>'));
   if (p === "/stories/mock/" && url.searchParams.has("side")) return send("text/html", page(sideBar + story(7, true) + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
   // The reply bar fills in a moment after Share shows up.
   if (p === "/stories/mock/" && url.searchParams.has("late")) return send("text/html", page(story(7, true) + '<script>const bar = document.querySelector(".reply"), rest = [...bar.children].slice(0, 2); for (const part of rest) part.remove(); setTimeout(() => bar.prepend(...rest), 700); const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
