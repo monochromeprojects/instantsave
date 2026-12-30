@@ -35,16 +35,45 @@ const nav = `<nav style="position:fixed;left:10px;top:10px"><a href="/direct/">$
 const codes = ["PHOTO", "REEL", "CAROUSEL"];
 const tab = (name, href) => `<a href="${href}" role="tab" style="padding:10px 60px">${icon[name]}</a>`;
 const wide = (text, attributes) => `<a role="link" ${attributes} style="flex:1;height:44px;border-radius:12px;background:#25292e;display:grid;place-items:center;text-decoration:none">${text}</a>`;
-const tile = (code, n, mine) => `<div class="cell"><a href="/me/reel/${code}/" role="link"><div><img src="${pic(n)}"></div></a>${mine ? '<div class="boost"><div role="button">Boost reel</div></div>' : ""}</div>`;
-const profile = (name) => {
+// Ways Instagram could build Boost: /me/?boost=inside puts a plain element in the link, and so on.
+const boosts = {
+  button: (link) => `${link}</a><div class="boost"><div role="button">Boost reel</div></div>`,
+  inside: (link) => `${link}<div class="boost"><div>Boost reel</div></div></a>`,
+  plain: (link) => `${link}</a><div class="boost"><div>Boost reel</div></div>`,
+  quiet: (link) => `${link}<div class="boost" style="pointer-events:none"><div>Boost reel</div></div></a>`,
+  wide: (link) => `${link}</a><div class="boost" role="button"><div>Boost reel</div></div>`,
+};
+const tile = (code, n, boost) => `<div class="cell">${(boosts[boost] || ((link) => `${link}</a>`))(`<a href="/me/reel/${code}/" role="link"><div><img src="${pic(n)}"></div>`)}</div>`;
+const profile = (name, boost) => {
   const mine = name === "me";
   const buttons = mine ? wide("Edit profile", 'href="/accounts/edit/"') + wide("View archive", 'href="/archive/stories/"') : wide("Following", 'role="button"') + wide("Message", 'role="button"');
   return `<style>header{height:auto}.cell{position:relative;width:310px;height:414px}.cell img{width:310px;height:414px;object-fit:cover}.boost{position:absolute;inset:auto 0 24px;display:none;place-items:center}.cell:hover .boost,.cell.hover .boost{display:grid}.boost div{background:#fff;color:#000;border-radius:23px;height:46px;width:100px;display:grid;place-items:center;font-weight:600}</style>
   <main style="width:938px"><header><img src="${pic(9)}" width="150" height="150" style="border-radius:50%"><div style="display:flex;gap:8px;width:680px;margin:24px 0">${buttons}</div></header>
   <div role="tablist" style="display:flex">${tab("like", `/${name}/`)}${tab("save", `/${name}/saved/`)}</div>
-  <div style="display:flex;gap:4px">${codes.map((code, n) => tile(code, n + 1, mine)).join("")}</div></main>
+  <div style="display:flex;gap:4px">${codes.map((code, n) => tile(code, n + 1, mine && boost)).join("")}</div></main>
   <script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query?user=${name}"); x.send();</script>`;
 };
+// A chat: React, Reply and More are only there while the pointer is on a message, like on the real site.
+// /direct/t/1/ loads the messages' data; ?live leaves it only in the components, as for a message that just arrived.
+const shared = [["REEL", 2, "reel"], ["CAROUSEL", 3, "p"], ["PHOTO", 1, "p"]];
+const xma = ([code, n, kind]) => ({ __typename: "SlideMessagePortraitXMA", preview_image: { url: `http://localhost:4599/chat/${n}/pic.svg?${n}` }, target_url: `https://www.instagram.com/${kind}/${code}/?id=1_2` });
+const chat = () => `<style>.log{width:700px}.row{display:flex;align-items:center;gap:8px;margin:10px 0}.mine{flex-direction:row-reverse}.bubble{width:200px;border-radius:20px;overflow:hidden;background:#1c1c1e}.tools{display:flex}.mine .tools{flex-direction:row-reverse}.tools [role=button]{display:flex}.tools [role=button] [role=button]{padding:4px}.tools svg{width:16px;height:16px}</style>
+  <div class="log" role="grid">${[...shared.map(([, n], i) => `<div class="row ${i === 2 ? "mine" : ""}" data-n="${i}"><div class="bubble" role="button"><b>mock</b><img src="http://localhost:4599/chat/${n}/pic.svg?${n}" width="200" height="${i ? 200 : 300}"></div></div>`), `<div class="row" data-n="3"><div class="bubble">Just text</div></div>`, `<div class="row" data-n="4"><div class="bubble"><img src="${pic(5)}" width="200" height="200"></div></div>`].join("")}</div>
+  <script>
+    const data = ${JSON.stringify(shared.map(xma))};
+    for (const row of document.querySelectorAll(".row")) {
+      const list = { memoizedProps: { messages: data }, stateNode: document.querySelector(".log"), return: null };
+      const message = { memoizedProps: {}, stateNode: row, return: list };
+      const content = { memoizedProps: {}, memoizedState: { memoizedState: { data: data[row.dataset.n] || { text: "no post" } }, next: null }, stateNode: null, return: message };
+      if (new URLSearchParams(location.search).has("live")) for (const image of row.querySelectorAll("img")) image.__reactFiber$mock = { memoizedProps: { src: image.src }, stateNode: image, return: content };
+      const tools = document.createElement("div");
+      tools.className = "tools";
+      tools.innerHTML = ${JSON.stringify(["like", "saved", "more"].map((name) => `<div role="button"><div role="button">${icon[name]}</div></div>`).join(""))};
+      row.addEventListener("pointerover", () => row.append(tools));
+      row.addEventListener("pointerleave", () => tools.remove());
+    }
+    if (!new URLSearchParams(location.search).has("live")) { const x = new XMLHttpRequest(); x.open("POST", "/api/graphql?chat"); x.send(); }
+  </script>`;
 // Two Highlights that slide and scale like Instagram's: next() moves to the second one.
 const slides = `<style>.stage{position:relative;width:1200px;height:800px;overflow:hidden}.card{position:absolute;top:45px;left:400px;width:400px;height:710px;transition:transform .5s linear}.side{transform:translateX(480px) scale(.4)}.gone{transform:translateX(-480px) scale(.4)}</style>
   <div class="stage"><section class="card" id="a"><div><img src="${pic(7)}" width="400" height="710"></div></section><section class="card side" id="b"><div><img src="${pic(8)}" width="400" height="710"></div></section></div>
@@ -65,7 +94,7 @@ http.createServer((q, r) => {
     const code = fs.readFileSync(path.join(res, p), "utf8").replace("return protocol ===", 'return hostname === "localhost" || protocol ===');
     return send("text/javascript", code);
   }
-  if (p === "/pic.svg") return send("image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="hsl(${+url.search.slice(1) * 47},45%,60%)"/></svg>`);
+  if (p.endsWith("/pic.svg")) return send("image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="hsl(${+url.search.slice(1) * 47},45%,60%)"/></svg>`);
   if (p === "/clip.mp4") return send("video/mp4", Buffer.alloc(2048));
   if ((m = p.match(/^\/api\/v1\/media\/(\d+)\/info/))) return media[m[1]] ? json({ items: [media[m[1]]] }) : json({ require_login: true }, 401);
   if (p.startsWith("/api/v1/users/web_profile_info")) return json({ data: { user: { id: "42" } } });
@@ -80,6 +109,8 @@ http.createServer((q, r) => {
   if (p === "/graphql/query" && url.searchParams.has("user")) {
     return json({ data: { user: { username: url.searchParams.get("user"), media_count: 3, hd_profile_pic_url_info: { url: pic(9) } }, posts: Object.entries(media).slice(0, 4).map(([pk, item]) => ({ node: { pk, ...item } })) } });
   }
+  if (p === "/api/graphql") return json({ data: { messages: shared.map((share) => ({ id: "mid.1", content: { __typename: "SlideMessageXMAContent", xma: xma(share) } })) } });
+  if (p.startsWith("/direct/")) return send("text/html", page(chat()));
   if (p === "/graphql/query") {
     const items = [{ pk: "777", ...video(7) }, { pk: "778", ...image(8) }];
     const node = (id, reel_type) => ({ node: { id, reel_type, user, items } });
@@ -87,9 +118,14 @@ http.createServer((q, r) => {
   }
   if (p === "/stories/highlights/55/" && url.searchParams.has("slides")) return send("text/html", page(slides + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
   if (p === "/stories/mock/" && url.searchParams.has("side")) return send("text/html", page(sideBar + story(7, true) + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  // The reply bar fills in a moment after Share shows up.
+  if (p === "/stories/mock/" && url.searchParams.has("late")) return send("text/html", page(story(7, true) + '<script>const bar = document.querySelector(".reply"), rest = [...bar.children].slice(0, 2); for (const part of rest) part.remove(); setTimeout(() => bar.prepend(...rest), 700); const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  // Instagram redraws the whole reply bar, for example when the next Story of the same person starts.
+  if (p === "/stories/mock/" && url.searchParams.has("redraw")) return send("text/html", page(story(7, true) + '<script>setTimeout(() => { const bar = document.querySelector(".reply"); for (const part of [...bar.children]) if (!part.hasAttribute("data-instantsave")) part.replaceWith(part.cloneNode(true)); }, 700);</script>'));
   if (p.startsWith("/stories/")) return send("text/html", page(story(7, !p.includes("highlights")) + '<script>const x = new XMLHttpRequest(); x.open("POST", "/graphql/query"); x.send();</script>'));
+  if (p === "/reels/REEL/" && url.searchParams.has("late")) return send("text/html", page(nav + reel(2) + '<script>const column = document.querySelector(".column"), rest = [...column.children].filter((_, i) => i !== 3); for (const part of rest) part.remove(); setTimeout(() => { column.prepend(...rest.slice(0, 3)); column.append(rest[3]); }, 700);</script>'));
   if (p.startsWith("/reels/")) return send("text/html", page(nav + reel(2)));
-  if ((m = p.match(/^\/(me|other|refused)\//))) return send("text/html", page(profile(m[1])));
+  if ((m = p.match(/^\/(me|other|refused)\//))) return send("text/html", page(profile(m[1], url.searchParams.get("boost") || "button")));
   if (p === "/") return send("text/html", page(nav + `<main>${article("PHOTO", 1) + article("CAROUSEL", 3, "save", 0) + article("REEL", 2, "saved")}</main>`));
   send("text/html", page(`<img src="${pic(2)}" width="400" height="600">`));
 }).listen(4599, "127.0.0.1", () => console.log("http://localhost:4599"));

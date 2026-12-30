@@ -88,3 +88,16 @@ test("ZIP opens with the system's unzip", async () => {
     fs.rmSync(dir, { recursive: true });
   }
 });
+
+test("posts shared in chats", () => {
+  const shares = {};
+  const xma = (target_url, url) => ({ content: { xma: { target_url, preview_image: { url } } } });
+  m.collect([
+    xma("https://www.instagram.com/reel/DhgAGfrB7ln/?id=1_2", "https://x.cdninstagram.com/a.jpg?sig=1"),
+    xma("/p/DhgAGfrB7ln/", "https://x.cdninstagram.com/b.jpg"),
+    xma("https://www.instagram.com/liz/", "https://x.cdninstagram.com/c.jpg"),
+    xma("https://evil.com/p/DhgAGfrB7ln/", "https://x.cdninstagram.com/d.jpg"),
+  ], () => {}, () => {}, () => {}, (key, target) => (shares[key] = target.id));
+  assert.deepEqual(shares, { "/a.jpg": "4062247310212970855", "/b.jpg": "4062247310212970855" });
+  assert.equal(m.pictureKey("https://y.cdninstagram.com/a.jpg?sig=2"), "/a.jpg");
+});

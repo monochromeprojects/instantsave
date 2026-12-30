@@ -68,9 +68,34 @@
 
   const idOf = (node) => String(node.pk || node.id || "").split("_")[0];
 
-  /** Walks Instagram data and reports every complete media object and every Story or Highlight. */
-  function collect(node, onMedia, onReel, onUser = () => {}) {
+  /** The part of a picture's address that stays the same when Instagram signs it again. */
+  function pictureKey(url) {
+    try {
+      return new URL(url).pathname;
+    } catch {
+      return "";
+    }
+  }
+
+  /** The post an instagram.com address opens, or null. */
+  function postAt(url) {
+    try {
+      const { hostname, pathname } = new URL(url, "https://www.instagram.com");
+      const target = /(?:^|\.)instagram\.com$/.test(hostname) ? parsePath(pathname) : null;
+      return target && target.kind === "post" ? target : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Walks Instagram data and reports complete media objects, Stories, Highlights, profiles and posts shared in chats. */
+  function collect(node, onMedia, onReel, onUser = () => {}, onShare = () => {}) {
     if (!node || typeof node !== "object") return;
+    if (typeof node.target_url === "string") {
+      const preview = node.preview_image || node.xmaPreviewImage;
+      const target = preview && preview.url && postAt(node.target_url);
+      if (target) onShare(pictureKey(preview.url), target);
+    }
     if (node.username && node.hd_profile_pic_url_info) onUser(node.username, node);
     if (Array.isArray(node.items) && node.items.length && node.id && node.items.every((i) => i && isComplete(i))) {
       const id = String(node.id);
@@ -86,7 +111,7 @@
     if ((node.image_versions2 || node.video_versions || node.carousel_media) && /^\d+$/.test(idOf(node))) {
       if (isComplete(node) && (node.code || node.user)) onMedia(idOf(node), node);
     }
-    for (const key in node) collect(node[key], onMedia, onReel, onUser);
+    for (const key in node) collect(node[key], onMedia, onReel, onUser, onShare);
   }
 
   /** Instagram responses can be plain JSON, guarded with "for (;;);", or one JSON object per line. */
@@ -119,7 +144,7 @@
     return known[(mime || "").split(";")[0]] || (isVideo ? "mp4" : "jpg");
   }
 
-  const api = { shortcodeToId, parsePath, profileOf, filesOf, isComplete, collect, parseResponse, isMediaURL, extensionFor };
+  const api = { shortcodeToId, parsePath, postAt, pictureKey, profileOf, filesOf, isComplete, collect, parseResponse, isMediaURL, extensionFor };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.InstantSaveMedia = api;
 })(globalThis);

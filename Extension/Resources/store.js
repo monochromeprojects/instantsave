@@ -1,11 +1,12 @@
 // Remembers the media data Instagram has already loaded in this tab.
 (() => {
-  const { collect, parseResponse } = globalThis.InstantSaveMedia;
+  const { collect, parseResponse, pictureKey } = globalThis.InstantSaveMedia;
   const LIMIT = 1500; // entries of each kind; the oldest go first
   const media = new Map(); // by id
   const reels = new Map(); // Stories and Highlights, by "highlight:<id>", user id or @username
 
   const users = new Map(); // profiles, by username
+  const shares = new Map(); // posts sent in chats, by their preview picture
 
   function put(map, key, value) {
     map.delete(key);
@@ -15,7 +16,7 @@
 
   function add(text) {
     for (const node of parseResponse(text)) {
-      collect(node, (id, item) => put(media, id, item), (key, reel) => put(reels, key, reel), (name, user) => put(users, name, { ...users.get(name), ...user }));
+      collect(node, (id, item) => put(media, id, item), (key, reel) => put(reels, key, reel), (name, user) => put(users, name, { ...users.get(name), ...user }), (key, target) => put(shares, key, target));
     }
   }
 
@@ -29,7 +30,7 @@
     for (const script of document.querySelectorAll('script[type="application/json"]')) {
       if (read.has(script)) continue;
       read.add(script);
-      if (/"(?:video_versions|image_versions2|hd_profile_pic_url_info)"/.test(script.textContent)) add(script.textContent);
+      if (/"(?:video_versions|image_versions2|hd_profile_pic_url_info|target_url)"/.test(script.textContent)) add(script.textContent);
     }
   }
 
@@ -42,5 +43,6 @@
     media: (id) => lookup(media, id),
     reel: (key) => lookup(reels, key),
     user: (name) => lookup(users, name),
+    share: (picture) => lookup(shares, pictureKey(picture)),
   };
 })();

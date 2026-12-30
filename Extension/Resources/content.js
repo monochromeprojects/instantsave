@@ -1,5 +1,5 @@
 (() => {
-  const { parsePath, profileOf, filesOf, isMediaURL, extensionFor } = globalThis.InstantSaveMedia;
+  const { parsePath, postAt, profileOf, filesOf, isMediaURL, extensionFor } = globalThis.InstantSaveMedia;
   const store = globalThis.InstantSaveStore;
   const { ZipWriter } = globalThis.InstantSaveZip;
   const APP_ID = "936619743392459"; // Instagram's own public web app id
@@ -43,7 +43,15 @@
       const profile = await api(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(target.user)}`);
       return reelFiles(await fetchReel(profile.data.user.id));
     }
-    const media = store.media(target.id) || (await api(`/api/v1/media/${target.id}/info/`)).items[0];
+    let media = store.media(target.id);
+    if (!media) {
+      try {
+        [media] = (await api(`/api/v1/media/${target.id}/info/`)).items;
+      } catch (error) {
+        // A chat only loads a preview. Opening the post makes Instagram load the rest.
+        throw target.isShared ? new SaveError("Open it once, then try again") : error;
+      }
+    }
     return filesOf(media, { story: target.kind === "story" });
   }
 
@@ -238,6 +246,8 @@
     :host(.tile) button { --fill: #fff; border-radius: 50%; }
     :host(.tile) button:hover { opacity: 1; --fill: #e4e4e6; }
     :host(.tile) svg { width: 21px; height: 21px; }
+    :host(.chat) button { display: grid; place-items: center; width: var(--width); height: var(--size); padding: 0; }
+    :host(.chat) svg { width: var(--icon); height: var(--icon); }
     :host(.profile) button { ${continuousCorners(12)} }
     :host(.profile) button:hover { opacity: .8; }
     .busy svg { animation: pulse .8s ease-in-out infinite alternate; }
@@ -312,7 +322,7 @@
     /** Above the button if it fits, else below; always inside the window. */
     place() {
       if (!this.owner) return;
-      const anchor = this.owner.host.getBoundingClientRect();
+      const anchor = this.owner.anchorRect();
       const { width, height } = this.host.getBoundingClientRect();
       const clamp = (value, max) => Math.max(8, Math.min(value, max - 8));
       const above = anchor.top - height - 6;
@@ -323,7 +333,9 @@
     /** Closes when its post or Story is no longer the one on screen. */
     check() {
       if (!this.owner) return;
-      if (!this.owner.host.isConnected || this.owner.host.hidden) {
+      if (this.owner.isAnchored()) {
+        // still there
+      } else if (!this.owner.host.isConnected || this.owner.host.hidden) {
         // Instagram may have redrawn the same Story's buttons.
         const twin = allButtons().find((button) => keyOf(button.getTarget()) === this.key);
         if (!twin) return this.close();
@@ -343,6 +355,14 @@
       this.button = this.root.querySelector("button");
       this.button.addEventListener("click", () => this.run());
       this.setState("idle");
+    }
+
+    isAnchored() {
+      return this.host.isConnected && !this.host.hidden;
+    }
+
+    anchorRect() {
+      return this.host.getBoundingClientRect();
     }
 
     setState(state) {
@@ -427,6 +447,28 @@
       });
       picker.append(all, grid);
       return picker;
+    }
+  }
+
+  /** Beside a chat message. Its row goes away with the pointer, so popups hold on to the message's picture. */
+  class ChatButton extends SaveButton {
+    constructor(image, target) {
+      super(() => target);
+      this.image = image;
+      this.offset = { x: 0, y: 0 };
+    }
+
+    isAnchored() {
+      return this.image.isConnected && isVisible(this.image.getBoundingClientRect());
+    }
+
+    anchorRect() {
+      const image = this.image.getBoundingClientRect();
+      if (this.host.isConnected) {
+        const rect = super.anchorRect();
+        this.offset = { x: rect.left - image.left, y: rect.top - image.top, width: rect.width, height: rect.height };
+      }
+      return new DOMRect(image.left + this.offset.x, image.top + this.offset.y, this.offset.width, this.offset.height);
     }
   }
 
@@ -563,8 +605,27 @@
 
   const allButtons = () => [...mounted, floating].filter((button) => button && button.host.isConnected && !button.host.hidden);
 
+  const buttonsFor = new WeakMap(); // Instagram's Save or Share control -> the button beside it
+
+  /** True if the button for this control is already at this spot. */
+  function isPlaced(control, spot) {
+    if (!spot || !spot.hasAttribute(HOST)) return false;
+    const here = [...mounted].find((button) => button.host === spot);
+    const own = buttonsFor.get(control);
+    if (own && own !== here) own.host.remove();
+    if (here) {
+      here.control = control; // Instagram may have redrawn its own button
+      buttonsFor.set(control, here);
+    }
+    return true;
+  }
+
+  /** One button for each control. If Instagram fills in the row around it later, the same button moves. */
   function mount(insert, icon, getTarget) {
-    const button = new SaveButton(getTarget);
+    const control = controlOf(icon);
+    const button = buttonsFor.get(control) || new SaveButton(getTarget);
+    button.control = control;
+    buttonsFor.set(control, button);
     button.host.style.color = getComputedStyle(icon).color;
     mounted.add(button);
     insert(button.host);
@@ -585,7 +646,7 @@
     const padding = parseFloat(getComputedStyle(control).paddingLeft) || 0;
 
     if (isColumn) {
-      if (slot.previousElementSibling.hasAttribute(HOST)) return true;
+      if (isPlaced(control, slot.previousElementSibling)) return true;
       mount((host) => {
         const { marginTop, marginBottom } = getComputedStyle(slot);
         const extra = padding ? 0 : 8; // the button's own padding, when Instagram's icons have none
@@ -594,7 +655,7 @@
       }, icon, target);
       return true;
     }
-    if (control.previousElementSibling && control.previousElementSibling.hasAttribute(HOST)) return true;
+    if (isPlaced(control, control.previousElementSibling)) return true;
     mount((host) => {
       // Save sits alone at the right end of the row, so share its place instead of adding a grid column.
       const parent = control.parentElement;
@@ -622,7 +683,7 @@
     const control = controlOf(icon);
     if (!isStoryShare(control)) return false;
     const slot = slotOf(control);
-    if (slot.nextElementSibling && slot.nextElementSibling.hasAttribute(HOST)) return true;
+    if (isPlaced(control, slot.nextElementSibling)) return true;
     const padding = parseFloat(getComputedStyle(control).paddingLeft) || 0;
     const button = mount((host) => {
       host.style.margin = padding ? "0" : "-8px -8px -8px 8px";
@@ -663,7 +724,9 @@
 
   function hover(node) {
     if (!(node instanceof Element) || node === popup.host) return;
-    const link = tileAt(node);
+    hovered = node;
+    updateChat();
+    const link = location.pathname.startsWith("/direct/") ? null : tileAt(node);
     if (link === activeTile) return;
     activeTile = link;
     if (link) {
@@ -681,23 +744,73 @@
     updateTiles();
   }
 
-  /** Right of Boost on your own posts, centered in the same spot on everyone else's. */
+  /**
+   * Boost, found by how it looks because its markup changes: a button-sized element with a label
+   * where the download button would go. It can be inside the link or beside it, with or without a role.
+   */
+  function boostOn(link, tile) {
+    let cell = link;
+    for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+      const rect = parent.getBoundingClientRect();
+      if (rect.width > tile.width * 1.05 || rect.height > tile.height * 1.05) break;
+      cell = parent;
+    }
+    const x = tile.left + tile.width / 2;
+    const y = tile.bottom - 47;
+    const found = new Set([...cell.querySelectorAll("*"), ...document.elementsFromPoint(x, y)]);
+    let boost = null;
+    for (const element of found) {
+      if (element.hasAttribute(HOST) || !element.textContent.trim()) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.height < 26 || rect.height > 60 || rect.width < 40 || rect.width > tile.width * 0.85) continue;
+      if (rect.left > x || rect.right < x || rect.top > y + 23 || rect.bottom < y - 23) continue;
+      const look = getComputedStyle(element);
+      if (look.display === "inline") continue; // can't be moved
+      const isPainted = !/^(?:transparent|rgba\(.*, 0\))$/.test(look.backgroundColor);
+      if (!boost || (isPainted && !boost.isPainted) || (isPainted === boost.isPainted && rect.width > boost.rect.width)) boost = { element, rect, isPainted };
+    }
+    return boost && boost.element;
+  }
+
+  /** Boost buttons moved aside: link → { element, shift }. */
+  const movedBoosts = new Map();
+
+  function putBoostBack(link) {
+    const moved = movedBoosts.get(link);
+    if (moved) moved.element.style.translate = "";
+    movedBoosts.delete(link);
+  }
+
+  /**
+   * On your own posts, Boost and the download button are one centered row, 8 points apart
+   * (or the button goes above Boost when the row doesn't fit). On everyone else's it's centered alone.
+   */
   function placeTile(link, { host }) {
     const tile = link.getBoundingClientRect();
     const box = (host.offsetParent || link).getBoundingClientRect();
-    const x = tile.left + tile.width / 2;
-    let size = 46;
-    let left = x - size / 2;
+    let moved = movedBoosts.get(link);
+    if (moved && !moved.element.getClientRects().length) {
+      putBoostBack(link);
+      moved = null;
+    }
+    const element = moved ? moved.element : boostOn(link, tile);
+    const boost = element && element.getBoundingClientRect();
+    const size = boost ? boost.height : 46;
+    let left = tile.left + (tile.width - size) / 2;
     let top = tile.bottom - 24 - size;
-    for (const element of document.elementsFromPoint(x, tile.bottom - 47)) {
-      const boost = element.closest('button, [role="button"], a');
-      if (!boost || boost === link || boost.contains(link)) continue;
-      const rect = boost.getBoundingClientRect();
-      if (rect.height < 26 || rect.height > 60 || rect.width > tile.width * 0.85 || rect.top < tile.top) continue;
-      size = rect.height;
-      left = Math.min(rect.right + 8, tile.right - size - 4);
-      top = rect.top;
-      break;
+    if (boost) {
+      const row = boost.width + 8 + size;
+      if (row + 16 <= tile.width) {
+        const start = tile.left + (tile.width - row) / 2;
+        const shift = (moved ? moved.shift : 0) + start - boost.left;
+        element.style.translate = `${shift}px`;
+        movedBoosts.set(link, { element, shift });
+        left = start + boost.width + 8;
+        top = boost.top;
+      } else {
+        putBoostBack(link);
+        top = boost.top - 8 - size;
+      }
     }
     host.style.setProperty("--size", `${size}px`);
     host.style.left = `${left - box.left}px`;
@@ -710,9 +823,93 @@
       if (link === activeTile && link.isConnected) placeTile(link, button);
       else if ((button.state === "idle" && popup.owner !== button) || !link.isConnected) {
         button.host.hidden = true;
+        putBoostBack(link);
         shownTiles.delete(link);
       }
     }
+  }
+
+  // MARK: Chats (React, Reply and More beside a message, while the pointer is on it)
+
+  const chatButtons = new WeakMap(); // the message's picture -> button
+  let hovered = null;
+
+  /** Asks capture.js, which can see the data behind Instagram's messages. */
+  function askPage(image, levels) {
+    let answer = null;
+    const listen = (event) => (answer = event.detail);
+    image.addEventListener("instantsave:answer", listen);
+    image.dispatchEvent(new CustomEvent("instantsave:ask", { detail: String(levels) }));
+    image.removeEventListener("instantsave:answer", listen);
+    return typeof answer === "string" ? postAt(answer) : null;
+  }
+
+  /** The small buttons beside the message a node is in, if it has one picture: { image, controls (nearest first), levels }. */
+  function messageAt(node) {
+    for (let i = 0, row = node; i < 14 && row && row !== document.body; i++, row = row.parentElement) {
+      if (row.getBoundingClientRect().height > innerHeight * 1.5) return null;
+      const buttons = [...row.querySelectorAll('[role="button"], button')]
+        .map((control) => ({ control, rect: control.getBoundingClientRect() }))
+        .filter(({ control, rect }) => rect.width >= 12 && rect.width <= 44 && rect.height >= 12 && rect.height <= 44 && control.querySelector("svg") && !control.closest(`[${HOST}]`))
+        .filter(({ control }, _, all) => !all.some((other) => other.control !== control && other.control.contains(control))); // one of each when they're nested
+      if (buttons.length < 2) continue;
+      // The first piece of the page with the message and its buttons. Further up are other messages.
+      const images = [...row.querySelectorAll("img")].filter((image) => {
+        const { width, height } = image.getBoundingClientRect();
+        return width >= 100 && height >= 80;
+      });
+      if (images.length !== 1) return null;
+      const [image] = images;
+      const rect = image.getBoundingClientRect();
+      const beside = buttons
+        .map((button) => ({ ...button, isRight: button.rect.left >= rect.right, gap: Math.max(button.rect.left - rect.right, rect.left - button.rect.right), y: button.rect.top + button.rect.height / 2 }))
+        .filter(({ gap, y }) => gap >= 0 && gap < 160 && y > rect.top - 60 && y < rect.bottom + 60)
+        .sort((a, b) => a.gap - b.gap);
+      const controls = beside.filter(({ isRight, y }) => isRight === beside[0].isRight && Math.abs(y - beside[0].y) < 5).map(({ control }) => control);
+      if (controls.length < 2 || controls.length > 4 || controls.some((control) => control.querySelector(`${SHARE_ICON}, ${SAVE_ICON}, ${COMMENT_ICON}`))) return null;
+      let levels = 0;
+      for (let up = image; up !== row; up = up.parentElement) levels += 1;
+      return { image, controls, levels };
+    }
+    return null;
+  }
+
+  /** Between React, which is nearest the message, and Reply. */
+  function updateChat() {
+    const message = hovered && hovered.isConnected && !hovered.closest("article") && messageAt(hovered);
+    if (!message) return;
+    const { image, controls: [react, reply], levels } = message;
+    let button = chatButtons.get(image);
+    if (!button || button.source !== image.src) {
+      const target = store.share(image.src) || askPage(image, levels);
+      if (!target) return;
+      button = new ChatButton(image, { ...target, isShared: true });
+      button.source = image.src;
+      button.host.className = "chat";
+      chatButtons.set(image, button);
+    }
+    let parent = react.parentElement;
+    while (!parent.contains(reply)) parent = parent.parentElement;
+    const slotIn = (control) => [...parent.children].find((child) => child.contains(control));
+    const first = slotIn(react);
+    const second = slotIn(reply);
+    const isAfter = Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const { host } = button;
+    if (host.parentElement === parent && (isAfter ? first.nextElementSibling : first.previousElementSibling) === host) return;
+    for (const other of parent.querySelectorAll(`:scope > [${HOST}]`)) other.remove();
+    const icon = reply.querySelector("svg");
+    const box = second.getBoundingClientRect();
+    host.style.setProperty("--width", `${box.width}px`);
+    host.style.setProperty("--size", `${reply.getBoundingClientRect().height}px`);
+    host.style.setProperty("--icon", `${icon.getBoundingClientRect().width}px`);
+    host.style.color = getComputedStyle(icon).color;
+    host.style.margin = getComputedStyle(second).margin;
+    host.style.alignSelf = "center";
+    if (!getComputedStyle(parent).display.includes("flex")) Object.assign(host.style, { display: "inline-flex", verticalAlign: "middle" });
+    parent.style.minWidth = "max-content"; // room for one more
+    mounted.add(button);
+    if (isAfter) first.after(host);
+    else first.before(host);
   }
 
   // MARK: Profile button
@@ -884,8 +1081,15 @@
       for (const icon of saves) if (mountBySave(icon) && keyOf(postFor(controlOf(icon))) === keyOf(page)) placed = true;
       placed ||= [...mounted].some((button) => button.host.className === "" && keyOf(button.getTarget()) === keyOf(page));
     }
+    // A button left over from a control that Instagram has replaced.
+    for (const button of mounted) {
+      if (!button.control || button.control.isConnected) continue;
+      button.host.remove();
+      mounted.delete(button);
+    }
     const isMoving = placeFloating(page && !placed ? keyOf(page) : "");
     updateTiles();
+    updateChat();
     updateProfile();
     popup.check();
     if (isMoving) schedule();
@@ -917,6 +1121,7 @@
     observer.disconnect();
     clearInterval(timer);
     popup.close();
+    for (const link of [...movedBoosts.keys()]) putBoostBack(link);
     for (const button of [...mounted, floating]) if (button) button.host.remove();
   }, { once: true });
 

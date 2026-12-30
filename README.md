@@ -6,6 +6,7 @@ A Safari extension for Mac that saves the Instagram Reels, posts and Stories you
 
 - An arrow button appears on every Reel, post and Story. Click it and the file goes to your Downloads folder.
 - On a profile, save the profile picture, or every post as a ZIP. Hover over a post in a grid to save just that one.
+- In a chat, point at a Reel or post someone sent you and click the download button between React and Reply.
 - Posts with several photos or videos let you pick one or save them all.
 - The toolbar button saves whatever is on screen.
 - It uses your own Instagram session. Nothing is sent anywhere else, and there is no tracking.
